@@ -130,6 +130,8 @@ public struct ConnectionStateMachine: Sendable {
                 let error = VNCProtocolError.authenticationFailed(
                     requiresUsername(types)
                         ? VNCProtocolError.usernameRequiredReason
+                        : requiresAppleSRP
+                        ? VNCProtocolError.appleSRPMissingReason
                         : requiresServerIdentity && securityPolicy == .automatic
                             ? VNCProtocolError.serverIdentityMissingReason
                             : "The server does not offer the requested security method")
@@ -328,10 +330,15 @@ public struct ConnectionStateMachine: Sendable {
             // Handled before diagnostic overrides above.
             return encryptedSecurityType(from: types)
         case .automatic:
-            if negotiatedVersion?.isApple == true, hasUsername {
-                if types.contains(.macAuthentication) { return .macAuthentication }
-                if types.contains(.apple30) { return .apple30 }
-                if types.contains(.appleSRP) { return .appleSRP }
+            if requiresAppleSRP {
+                // An account sign-in to an Apple server goes by Apple SRP
+                // and nothing else. Type 33 takes the server's RSA key
+                // without checking it and type 30 is anonymous
+                // Diffie-Hellman, so either one hands the password to
+                // whoever sits on the path. Without SRP on offer the
+                // sign-in fails rather than falling back to them or to
+                // anything weaker.
+                return types.contains(.appleSRP) ? .appleSRP : nil
             }
             if requiresServerIdentity {
                 return identifyingSecurityType(from: types)
@@ -395,6 +402,14 @@ public struct ConnectionStateMachine: Sendable {
             && types.contains { [.apple30, .macAuthentication, .appleSRP].contains($0) }
     }
 
+    /// Automatic selection signs in to an Apple server with an account by
+    /// Apple SRP only.
+    private var requiresAppleSRP: Bool {
+        securityPolicy == .automatic
+            && negotiatedVersion?.isApple == true
+            && hasUsername
+    }
+
     /// RFB 3.3 does not let the client choose a type, but a server-selected
     /// type still has to satisfy the user's policy before any authentication
     /// or ClientInit bytes are sent.
@@ -416,8 +431,11 @@ public struct ConnectionStateMachine: Sendable {
             if requiresServerIdentity {
                 return type == .vencrypt || SecurityType.rsaAES.contains(type)
             }
+            // Automatic selection never takes type 30 or 33 (see
+            // selectBestSecurityType), so a server may not impose them
+            // either: an RFB 3.3 greeting is no way around SRP-only.
             switch type {
-            case .none, .vncAuthentication, .vencrypt, .apple30, .macAuthentication, .appleSRP,
+            case .none, .vncAuthentication, .vencrypt, .appleSRP,
                  .ra2, .ra2ne, .ra2_256, .ra2ne_256:
                 return true
             default:

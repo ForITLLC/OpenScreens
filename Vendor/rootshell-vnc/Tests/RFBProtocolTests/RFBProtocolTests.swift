@@ -1665,11 +1665,91 @@ final class ConnectionStateMachineTests: XCTestCase {
         XCTAssertNil(selection(from: [.vncAuthentication, .ra2ne], policy: .requireEncryption))
     }
 
-    func testAutomaticSecurityKeepsMacAuthenticationWhenAppleSRPIsAlsoOffered() {
+    // MARK: Apple account sign-in is Apple SRP only (ForIT F1)
+
+    /// A Mac's state machine with an account to sign in with, after the
+    /// Apple version exchange.
+    private func appleAccountSignIn() -> ConnectionStateMachine {
         var sm = ConnectionStateMachine(hasUsername: true)
         _ = sm.handle(event: .connected)
         _ = sm.handle(event: .receivedProtocolVersion(.apple))
+        return sm
+    }
 
+    func testAutomaticAccountSignInTakesAppleSRPOverTypes33And30InAnyOrder() {
+        let offers: [[SecurityType]] = [
+            [.apple30, .macAuthentication, .appleSRP],
+            [.macAuthentication, .apple30, .appleSRP],
+            [.appleSRP, .macAuthentication, .apple30],
+            [.vncAuthentication, .apple30, .appleSRP, .macAuthentication],
+            [.ra2, .vencrypt, .macAuthentication, .appleSRP],
+        ]
+        for offered in offers {
+            var sm = appleAccountSignIn()
+            let actions = sm.handle(event: .receivedSecurityTypes(offered))
+            XCTAssertEqual(sm.selectedSecurityType, .appleSRP, "offered \(offered)")
+            XCTAssertEqual(sm.state, .authenticating(.appleSRP), "offered \(offered)")
+            guard actions.count == 1, case .sendSecurityType(.appleSRP) = actions[0] else {
+                return XCTFail("Expected only Apple SRP to be sent for \(offered), got \(actions)")
+            }
+        }
+    }
+
+    func testAutomaticAccountSignInNeverFallsBackWhenAppleSRPIsMissing() {
+        // Type 33 does not check the server's RSA key and type 30 is
+        // anonymous Diffie-Hellman; a Mac that leaves SRP out, or someone
+        // who strips it from the list on the way, gets an error and no
+        // sign-in of any other kind.
+        let offers: [[SecurityType]] = [
+            [.apple30, .macAuthentication],
+            [.macAuthentication],
+            [.apple30],
+            [.apple30, .macAuthentication, .vncAuthentication],
+            [.macAuthentication, .ra2, .vencrypt, .none],
+        ]
+        for offered in offers {
+            var sm = appleAccountSignIn()
+            let actions = sm.handle(event: .receivedSecurityTypes(offered))
+            XCTAssertNil(sm.selectedSecurityType, "offered \(offered)")
+            XCTAssertEqual(
+                sm.state,
+                .failed(.authenticationFailed(VNCProtocolError.appleSRPMissingReason)),
+                "offered \(offered)")
+            XCTAssertEqual(actions.count, 1, "offered \(offered)")
+            guard case .reportError(.authenticationFailed(let reason)) = actions.first else {
+                return XCTFail("Expected an authentication error for \(offered), got \(actions)")
+            }
+            XCTAssertEqual(reason, VNCProtocolError.appleSRPMissingReason)
+            XCTAssertFalse(actions.contains {
+                if case .sendSecurityType = $0 { return true }
+                return false
+            }, "a security type was sent for \(offered)")
+        }
+    }
+
+    func testAutomaticSecurityRefusesServerSelectedTypes33And30() {
+        // RFB 3.3 lets the server choose. A server that says it speaks 3.3
+        // and imposes type 30 or 33 is no way around SRP-only.
+        for imposed in [SecurityType.apple30, .macAuthentication] {
+            for hasUsername in [true, false] {
+                var sm = ConnectionStateMachine(hasUsername: hasUsername)
+                _ = sm.handle(event: .connected)
+                _ = sm.handle(event: .receivedProtocolVersion(.v3_3))
+                let actions = sm.handle(event: .receivedServerSelectedSecurityType(imposed))
+                XCTAssertNil(sm.selectedSecurityType, "\(imposed)")
+                guard case .failed = sm.state, case .reportError = actions.first else {
+                    return XCTFail("Expected \(imposed) to be refused, got \(sm.state)")
+                }
+            }
+        }
+    }
+
+    func testExplicitMacAuthenticationChoiceStillSelectsType33() {
+        // Only automatic selection changed: a computer set to type 33 by
+        // hand still gets it.
+        var sm = ConnectionStateMachine(securityPolicy: .macAuthentication, hasUsername: true)
+        _ = sm.handle(event: .connected)
+        _ = sm.handle(event: .receivedProtocolVersion(.apple))
         _ = sm.handle(event: .receivedSecurityTypes([.apple30, .macAuthentication, .appleSRP]))
         XCTAssertEqual(sm.selectedSecurityType, .macAuthentication)
     }

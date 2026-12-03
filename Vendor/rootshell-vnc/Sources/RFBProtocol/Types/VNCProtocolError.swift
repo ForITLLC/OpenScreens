@@ -40,6 +40,11 @@ public enum VNCProtocolError: Error, Sendable, Equatable, LocalizedError {
     /// identity offers no way of signing in that would.
     public static let serverIdentityMissingReason = "The server does not offer to prove its identity"
 
+    /// The reason a sign-in ends with when a Mac is asked for an account
+    /// sign-in and does not offer Apple SRP, the only one that keeps the
+    /// password from whoever is on the path.
+    public static let appleSRPMissingReason = "The Mac does not offer a protected sign-in (Apple SRP)"
+
     // MARK: - LocalizedError
 
     public var errorDescription: String? {

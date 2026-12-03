@@ -659,6 +659,10 @@ public final class RemoteSession: Identifiable {
                     self.failureMessage = identityFailure
                 } else if reason == VNCProtocolError.serverIdentityMissingReason {
                     self.failureMessage = String(localized: "\(self.computer.host) protected its connections with a certificate or key before, and is not offering to now. Someone may be intercepting the connection, or its VNC server was set up again. If you know why, forget the computer under SSH Keys in Settings and connect again.")
+                } else if reason == VNCProtocolError.appleSRPMissingReason {
+                    // Asking for the password again would only send it the
+                    // same way, so it is not asked for.
+                    self.failureMessage = String(localized: "\(self.computer.host) did not offer the protected way to sign in to a Mac (Apple SRP), so OpenScreens did not send your password. Someone may be intercepting the connection. Connect over a network you trust, such as Tailscale, and try again.")
                 } else if reason.hasPrefix("TLS handshake failed") {
                     self.failureMessage = String(localized: "A protected connection to the computer could not be set up. \(reason)")
                 } else {
