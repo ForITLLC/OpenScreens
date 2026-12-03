@@ -1,0 +1,15 @@
+// ForIT's build of OpenScreens (see FORIT.md). Upstream keeps this file out
+// of git; the ForIT branch commits it so every ForIT build signs the same way.
+// The app keeps its name, icon and display name; only the team and the bundle
+// identifier are ForIT's.
+
+DEVELOPMENT_TEAM = UUSSWWML2A
+OPENSCREENS_BUNDLE_ID = io.forit.openscreens
+
+// Release builds for iPhone and iPad sign by hand, for ad hoc distribution,
+// with the profile the team prepared for io.forit.openscreens and its
+// registered devices. scripts/forit-adhoc.sh names the Apple Distribution
+// certificate on the command line, since the app target sets its own
+// CODE_SIGN_IDENTITY. Debug and simulator builds sign as upstream does.
+CODE_SIGN_STYLE[config=Release][sdk=iphoneos*] = Manual
+PROVISIONING_PROFILE_SPECIFIER[config=Release][sdk=iphoneos*] = OpenScreens ForIT Ad Hoc
